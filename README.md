@@ -66,16 +66,10 @@ set "DATABASE_URL=sqlite:///%VV_TEST_DB:\=/%"
 .\.venv\Scripts\python.exe -m scripts.import_dataset --help
 ~~~
 
-Pour un corpus JPEG, lancer l’import standard.
+L’import standard accepte les JPEG et les PNG décodables, y compris les PNG nommés `.jpg`. Pillow vérifie leur format réel. Les noms, les chemins et les identifiants du mapping sont conservés.
 
 ~~~cmd
 .\.venv\Scripts\python.exe -m scripts.import_dataset
-~~~
-
-Si certains fichiers nommés .jpg contiennent des PNG, utiliser la commande suivante lorsque **--allow-png** figure dans l’aide du script. Si elle est absente et que l’import refuse ces images, utiliser la version de l’importeur qui prend en charge ce lot.
-
-~~~cmd
-.\.venv\Scripts\python.exe -m scripts.import_dataset --allow-png
 ~~~
 
 Lancer Flask après un import réussi. Si le port 5009 est occupé, choisir un port libre.
@@ -85,6 +79,10 @@ Lancer Flask après un import réussi. Si le port 5009 est occupé, choisir un p
 ~~~
 
 Ouvrir [VisualVault](http://127.0.0.1:5009/), créer un compte de test et parcourir la [bibliothèque GHIM](http://127.0.0.1:5009/dataset/). Redémarrer Flask après le remplacement de la matrice ou du mapping.
+
+Dans **Ma galerie**, ouvrez le menu **…** d’une photo et choisissez **Images similaires** pour rechercher jusqu’à 25 images de GHIM-10K. La recherche calcule les descripteurs de la photo au moment de la requête. Choisissez des résultats pertinents puis cliquez sur **Relancer avec la sélection** pour affiner le classement.
+
+Le lot GHIM-10K de référence utilise le prétraitement `stretch` à 256 × 256. Pour une matrice extraite en mode `letterbox`, définir `CBIR_PREPROCESSING_MODE=letterbox` avant de lancer Flask.
 
 ## Architecture et traitement
 

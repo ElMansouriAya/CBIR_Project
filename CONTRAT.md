@@ -55,10 +55,11 @@ Requête :
 
 | Champ | Type | Obligatoire | Détail |
 |---|---|---|---|
-| `query_image_id` | entier | oui | image de la base, ou image uploadée (voir section 7) |
-| `scope` | entier | non | de 1 à 100, défaut 25 |
+| `query_image_id` | entier | l’un des deux | identifiant d’une image du corpus GHIM |
+| `personal_image_id` | entier | l’un des deux | identifiant d’une photo de l’utilisateur connecté (voir section 7) |
+| `scope` | entier | non | de 1 à 100 pour GHIM ou de 1 à 25 pour une photo personnelle, défaut 25 |
 | `method` | chaîne | non | `"per_iteration"` (défaut, fidèle au papier) ou `"cumulative"` |
-| `exclude_query` | booléen | non | `true` retire l'image requête des résultats (évaluation) |
+| `exclude_query` | booléen | non | `true` retire l’image requête des résultats lorsqu’elle est choisie dans le corpus GHIM |
 
 Réponse 200 :
 
@@ -95,7 +96,8 @@ Corps : `{"error": "message"}`.
 | Code | Cas |
 |---|---|
 | 400 | JSON invalide, champ manquant ou de mauvais type, `scope` hors limites, image non affichée à cette itération |
-| 404 | `query_image_id` inconnu, session inconnue ou expirée |
+| 404 | image ou session introuvable, expirée ou inaccessible à ce compte |
+| 422 | fichier de la photo personnelle absent ou illisible |
 | 409 | nombre maximal d'itérations atteint (7) |
 
 Les sessions sont gardées en mémoire (1000 au maximum, les plus anciennes sont supprimées) et perdues au redémarrage du serveur.
@@ -116,21 +118,24 @@ Contrôles : dimension 172, pas de NaN ni inf, mapping de la même taille que la
 ## 7. Intégration dans l'application de A
 
 ```python
+from flask_login import current_user, login_required
 from backend.services.loader import load_engine
 from backend.routes.search_routes import create_search_blueprint
+from backend.routes.similarity import personal_raw_vector
 
 engine, normalizer = load_engine("features")
 bp = create_search_blueprint(
     engine,
-    normalizer=normalizer,                  # obligatoire si vector_provider
-    vector_provider=get_raw_vector,         # optionnel : images uploadées
-    auth_decorators=[login_required],       # décorateurs d'authentification de A
+    normalizer=normalizer,
+    personal_vector_provider=personal_raw_vector,
+    session_owner=lambda: current_user.id,
+    auth_decorators=[login_required],
 )
 app.register_blueprint(bp, url_prefix="/api")
 ```
 
 - **Authentification** : `auth_decorators` s'applique aux deux endpoints (par exemple `flask_login.login_required`). Sans lui, les endpoints sont publics.
-- **Images uploadées** : elles ne sont pas dans la matrice. `get_raw_vector(image_id)` doit retourner le vecteur **brut** de 172 valeurs (même extraction que B, non normalisé) ou `None` si l'image est inconnue. Le blueprint le normalise avec les paramètres de la base.
-- **Isolation par utilisateur** : le blueprint ne vérifie pas qu'une image appartient à l'utilisateur connecté. Si nécessaire, A le contrôle dans un décorateur.
+- **Images uploadées** : `personal_raw_vector(image_id)` vérifie le propriétaire et extrait les 172 valeurs **brutes** avec le prétraitement du corpus. Le blueprint normalise le vecteur avec les paramètres de la matrice. Les résultats et les identifiants transmis au feedback désignent des images GHIM.
+- **Isolation par utilisateur** : le feedback d’une recherche personnelle est réservé au compte qui a lancé la recherche.
 - **Test sans l'application de A** : `python scripts/run_demo_api.py` lance une API de démonstration sur le port 5001.
 - **Dépendances** : `requirements.txt` (à la racine du dépôt).

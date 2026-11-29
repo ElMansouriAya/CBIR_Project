@@ -48,6 +48,7 @@ class SearchSession:
     last_distances: np.ndarray = field(default_factory=lambda: np.array([], dtype=float))
     seen: np.ndarray = field(default_factory=lambda: np.array([], dtype=int))
     relevant_all: np.ndarray = field(default_factory=lambda: np.array([], dtype=int))
+    owner_id: int | None = None
 
 
 class SearchEngine:
@@ -88,7 +89,7 @@ class SearchEngine:
 
     # ------------------------------------------------------------------ API
     def start(self, query_image_id=None, query_vector=None,
-              method=config.DEFAULT_METHOD, exclude_query=False, scope=None):
+              method=config.DEFAULT_METHOD, exclude_query=False, scope=None, *, owner_id=None):
         """Lance une recherche initiale (itération 1, tous les poids égaux à 1).
 
         Donner soit `query_image_id` (image de la base), soit `query_vector`
@@ -122,6 +123,7 @@ class SearchEngine:
             weights=initial_weights(self.X.shape[1]),
             exclude_index=exclude_index,
             scope=int(scope),
+            owner_id=owner_id,
         )
         self._run_search(session)
         with self._lock:

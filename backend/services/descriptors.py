@@ -1,4 +1,4 @@
-"""Descripteurs GHIM issus de la matrice brute de M2."""
+"""Préparation de la fiche à partir des descripteurs bruts de M2."""
 
 from colorsys import hsv_to_rgb
 import logging
@@ -48,7 +48,11 @@ def image_descriptors(catalog, image):
         image.filename, image.dataset_category, f"dataset/{image.filepath}"
     ):
         return None
+    return descriptor_values(vector)
 
+
+def descriptor_values(vector):
+    """Prépare les cinq familles et les marginales HSV de la fiche."""
     blocks = {name: vector[start:end] for name, (start, end) in BLOCKS.items()}
     hsv_hist = blocks["hsv_hist"]
     hsv_values = hsv_hist.tolist()
@@ -60,9 +64,15 @@ def image_descriptors(catalog, image):
     if not all(0 <= channel <= 1 for hsv in palette for channel in hsv):
         return None
 
+    joint_hsv = hsv_hist.reshape(8, 4, 4).astype("float64")
     return {
         "histogram": hsv_hist.reshape(8, 16).tolist(),
         "histogram_peak": max(hsv_values),
+        "hsv_percent": {
+            "h": (100 * joint_hsv.sum(axis=(1, 2))).tolist(),
+            "s": (100 * joint_hsv.sum(axis=(0, 2))).tolist(),
+            "v": (100 * joint_hsv.sum(axis=(0, 1))).tolist(),
+        },
         "moments": blocks["color_moments"].reshape(3, 3).tolist(),
         "dominant_colors": [
             {"hsv": hsv, "hex": "#" + "".join(f"{round(channel * 255):02x}"

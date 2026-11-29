@@ -9,18 +9,21 @@ A l'enregistre dans son application :
     engine, normalizer = load_engine()
     bp = create_search_blueprint(
         engine,
-        normalizer=normalizer,                   # requis si vector_provider
-        vector_provider=my_vector_provider,      # optionnel : images uploadées
-        auth_decorators=[login_required],        # authentification de A
+        normalizer=normalizer,
+        personal_vector_provider=my_vector_provider,
+        session_owner=lambda: current_user.id,
+        auth_decorators=[login_required],
     )
     app.register_blueprint(bp, url_prefix="/api")
 
-`vector_provider(image_id)` retourne le vecteur BRUT (non normalisé, même
-format que la matrice de B) d'une image qui n'est pas dans la base indexée,
-ou None si elle est inconnue. Il sert aux images uploadées par l'utilisateur.
+`personal_vector_provider(image_id)` reçoit le champ `personal_image_id`
+et retourne le vecteur BRUT d'une photo du compte, ou None si elle est inaccessible.
+`vector_provider` reste disponible pour les intégrations qui résolvent les
+`query_image_id` absents de leur index.
 
 Codes de réponse : 200 succès ; 400 requête invalide ; 404 image ou session
-inconnue ; 409 nombre maximal d'itérations atteint.
+inconnue ; 409 nombre maximal d'itérations atteint ; 422 photo absente ou illisible ;
+503 extracteur indisponible.
 """
 import functools
 
@@ -61,22 +64,31 @@ def _json_object():
 
 
 class SearchResource(Resource):
-    def __init__(self, engine, normalizer, vector_provider):
+    def __init__(self, engine, normalizer, vector_provider, personal_vector_provider, session_owner):
         self.engine = engine
         self.normalizer = normalizer
         self.vector_provider = vector_provider
+        self.personal_vector_provider = personal_vector_provider
+        self.session_owner = session_owner
 
     @_api_errors
     def post(self):
         data = _json_object()
 
-        query_id = data.get("query_image_id")
+        personal = "personal_image_id" in data
+        if personal and "query_image_id" in data:
+            raise ApiError(400, "Choisissez une image GHIM ou une photo personnelle.")
+        id_field = "personal_image_id" if personal else "query_image_id"
+        query_id = data.get(id_field)
         if not _is_int(query_id):
-            raise ApiError(400, "query_image_id (entier) obligatoire")
+            raise ApiError(400, f"{id_field} (entier) obligatoire")
 
+        max_scope = min(self.engine.max_scope, config.SCOPE) if personal else self.engine.max_scope
         scope = data.get("scope")
-        if scope is not None and not (_is_int(scope) and 1 <= scope <= self.engine.max_scope):
-            raise ApiError(400, f"scope doit être un entier entre 1 et {self.engine.max_scope}")
+        if scope is not None and not (_is_int(scope) and 1 <= scope <= max_scope):
+            raise ApiError(400, f"scope doit être un entier entre 1 et {max_scope}")
+        if personal and scope is None:
+            scope = min(self.engine.scope, max_scope)
 
         method = data.get("method", config.DEFAULT_METHOD)
         if method not in config.METHODS:
@@ -88,21 +100,30 @@ class SearchResource(Resource):
 
         options = {"method": method, "exclude_query": exclude_query, "scope": scope}
         try:
-            if self.engine.has_image(query_id):
+            if not personal and self.engine.has_image(query_id):
                 return self.engine.start(query_image_id=query_id, **options)
-            if self.vector_provider is not None:
-                raw_vector = self.vector_provider(query_id)
+            provider = self.personal_vector_provider if personal else self.vector_provider
+            if provider is not None:
+                if personal:
+                    owner_id = self.session_owner()
+                    if owner_id is None:
+                        raise ApiError(404, "Photo personnelle introuvable.")
+                    options["owner_id"] = owner_id
+                raw_vector = provider(query_id)
                 if raw_vector is not None:
                     vector = transform(raw_vector, self.normalizer)
                     return self.engine.start(query_vector=vector, **options)
         except ValueError as e:
             raise ApiError(400, str(e)) from e
+        if personal:
+            raise ApiError(404, "Photo personnelle introuvable.")
         raise ApiError(404, f"Image inconnue : {query_id}")
 
 
 class FeedbackResource(Resource):
-    def __init__(self, engine):
+    def __init__(self, engine, session_owner):
         self.engine = engine
+        self.session_owner = session_owner
 
     @_api_errors
     def post(self):
@@ -122,6 +143,10 @@ class FeedbackResource(Resource):
             session = self.engine.get_session(session_id)
         except KeyError:
             raise ApiError(404, "Session inconnue ou expirée") from None
+        if session.owner_id is not None and (
+            self.session_owner is None or session.owner_id != self.session_owner()
+        ):
+            raise ApiError(404, "Session inconnue ou expirée")
         if session.iteration >= self.engine.max_iterations:
             raise ApiError(409, f"Nombre maximal d'itérations atteint ({self.engine.max_iterations})")
 
@@ -134,14 +159,19 @@ class FeedbackResource(Resource):
 
 
 def create_search_blueprint(engine, *, normalizer=None, vector_provider=None,
+                            personal_vector_provider=None, session_owner=None,
                             auth_decorators=None, name="cbir_search"):
     """Crée le blueprint des endpoints de recherche.
 
     auth_decorators : liste de décorateurs appliqués à chaque endpoint (par
     exemple `flask_login.login_required`). Sans eux, les endpoints sont publics.
+    personal_vector_provider : résout uniquement les identifiants personnels.
+    session_owner : renvoie l'identifiant du compte pour les sessions personnelles.
     """
-    if vector_provider is not None and normalizer is None:
-        raise ValueError("normalizer est obligatoire lorsque vector_provider est fourni")
+    if (vector_provider is not None or personal_vector_provider is not None) and normalizer is None:
+        raise ValueError("normalizer est obligatoire pour les requêtes par vecteur brut")
+    if personal_vector_provider is not None and session_owner is None:
+        raise ValueError("session_owner est obligatoire pour les photos personnelles")
 
     blueprint = Blueprint(name, __name__)
     api = Api(blueprint, decorators=list(auth_decorators or []))
@@ -149,7 +179,10 @@ def create_search_blueprint(engine, *, normalizer=None, vector_provider=None,
         SearchResource, "/search",
         resource_class_kwargs={
             "engine": engine, "normalizer": normalizer, "vector_provider": vector_provider,
+            "personal_vector_provider": personal_vector_provider, "session_owner": session_owner,
         },
     )
-    api.add_resource(FeedbackResource, "/feedback", resource_class_kwargs={"engine": engine})
+    api.add_resource(FeedbackResource, "/feedback", resource_class_kwargs={
+        "engine": engine, "session_owner": session_owner,
+    })
     return blueprint

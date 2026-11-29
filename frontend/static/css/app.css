@@ -1118,12 +1118,61 @@ a.dash-stat:hover { border-color: var(--line); color: var(--ink); }
 .descriptor-table thead th { color: var(--muted); }
 .descriptor-table tbody tr:nth-child(odd) > * { background: var(--bg); }
 .descriptor-table tbody tr:last-child > * { border-bottom: 0; }
+.descriptor-hsv-charts {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 17rem), 1fr));
+  gap: var(--vv-3);
+}
+.descriptor-hsv-chart {
+  --hsv-range-width: 4.75rem;
+  --hsv-frequency-width: 4rem;
+  min-width: 0;
+  margin: 0;
+  padding: var(--vv-3);
+  border: 1px solid var(--line);
+  border-radius: var(--radius-field);
+  background: var(--bg);
+}
+.descriptor-hsv-scale {
+  display: flex;
+  justify-content: space-between;
+  margin-inline: calc(var(--hsv-range-width) + var(--vv-2)) calc(var(--hsv-frequency-width) + var(--vv-2));
+  color: var(--muted);
+  font-size: .6875rem;
+  white-space: nowrap;
+}
+.descriptor-hsv-bins { display: grid; gap: var(--vv-1); }
+.descriptor-hsv-row {
+  display: grid;
+  grid-template-columns: var(--hsv-range-width) minmax(0, 1fr) var(--hsv-frequency-width);
+  align-items: center;
+  gap: var(--vv-2);
+  min-height: 1.25rem;
+}
+.descriptor-hsv-range { color: var(--muted); white-space: nowrap; }
+.descriptor-hsv-frequency { text-align: end; font-weight: 600; white-space: nowrap; }
+.descriptor-hsv-track {
+  overflow: hidden;
+  height: .5625rem;
+  border-radius: 1rem;
+  background: var(--line);
+}
+.descriptor-hsv-bar {
+  display: block;
+  width: clamp(0%, var(--hsv-frequency), 100%);
+  height: 100%;
+  border-radius: inherit;
+  background: var(--violet);
+}
+.descriptor-hsv-chart[data-channel="h"] .descriptor-hsv-bar { background: hsl(var(--hsv-hue) 62% 44%); }
+.descriptor-hsv-chart[data-channel="v"] .descriptor-hsv-bar { background: var(--violet-dark); }
 .descriptor-details summary { align-content: center; min-height: var(--vv-control); cursor: pointer; }
 .descriptor-heatmap {
   display: grid;
   grid-template-columns: 1.7rem repeat(16, minmax(0, 1fr));
   align-items: center;
   gap: .1875rem;
+  max-width: 32rem;
 }
 .descriptor-bin {
   aspect-ratio: 1;

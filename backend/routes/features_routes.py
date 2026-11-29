@@ -7,16 +7,20 @@ import logging
 import threading
 from collections import OrderedDict
 from pathlib import Path
+from struct import error as StructError
 from typing import Callable
 
 import numpy as np
-from flask import Blueprint, request
+from flask import Blueprint, make_response, render_template, request
 from flask_login import current_user
 from flask_restful import Api, Resource
+from PIL.Image import DecompressionBombError
 
 from backend import cbir_config
+from backend.dataset import resolve_dataset_image
+from backend.services.descriptors import descriptor_values
 from backend.services.loader import load_raw, validate_contract
-from feature_extraction.config import GLCM_PROPERTIES, PREPROCESSING_STRETCH
+from feature_extraction.config import GLCM_PROPERTIES, PREPROCESSING_MODES, PREPROCESSING_STRETCH
 from feature_extraction.descriptors import extract_raw_vector
 from feature_extraction.preprocessing import ImageReadError
 
@@ -110,7 +114,7 @@ def _validated_vector(vector) -> np.ndarray:
     return result
 
 
-def _json_vector(image_id: int, vector: np.ndarray) -> dict:
+def _json_vector(image_id: int, vector: np.ndarray, preprocessing_mode: str) -> dict:
     """Expose les blocs bruts en respectant l'ordre du contrat B-C."""
     hsv_start, hsv_end = cbir_config.BLOCKS["hsv_hist"]
     moments_start, moments_end = cbir_config.BLOCKS["color_moments"]
@@ -136,7 +140,7 @@ def _json_vector(image_id: int, vector: np.ndarray) -> dict:
         },
         "dimensions": cbir_config.N_DIMS,
         "dtype": "float32",
-        "preprocessing_mode": PREPROCESSING_STRETCH,
+        "preprocessing_mode": preprocessing_mode,
     }
 
 
@@ -150,6 +154,9 @@ def create_features_blueprint(
     *,
     features_dir: str | Path = cbir_config.FEATURES_DIR,
     image_storage_dir: str | Path | None = None,
+    dataset_dir: str | Path | None = None,
+    preprocessing_mode: str = PREPROCESSING_STRETCH,
+    require_catalog: bool = True,
     personal_cache_size: int = DEFAULT_PERSONAL_CACHE_SIZE,
     name: str = "cbir_features",
 ) -> Blueprint:
@@ -158,25 +165,36 @@ def create_features_blueprint(
     `get_image_path` must enforce A's ownership/access rules and return an
     absolute image path or None. Personal-image features live in this
     blueprint instance's bounded in-memory cache; they are not persisted.
+    With `require_catalog=False`, on-demand extraction remains available
+    without the precomputed GHIM catalog.
     """
     if not callable(get_image_path):
         raise TypeError("get_image_path doit être une fonction.")
     if personal_cache_size <= 0:
         raise ValueError("personal_cache_size doit être strictement positif.")
+    if preprocessing_mode not in PREPROCESSING_MODES:
+        raise ValueError("Mode de prétraitement des descripteurs invalide.")
 
     feature_root = Path(features_dir).resolve()
     storage_root = Path(image_storage_dir).resolve() if image_storage_dir else feature_root.parent / "image_storage"
-    matrix, mapping = load_raw(feature_root)
-    validate_contract(matrix, mapping, cbir_config.N_DIMS)
-    if matrix.dtype != np.float32:
-        raise ValueError(f"Matrice brute de type {matrix.dtype}; float32 attendu.")
-
+    dataset_root = Path(dataset_dir).resolve() if dataset_dir is not None else storage_root / "dataset"
     mapping_by_id: dict[int, dict] = {}
-    for entry in mapping:
-        image_id = entry["image_id"]
-        if not isinstance(image_id, int) or isinstance(image_id, bool) or image_id in mapping_by_id:
-            raise ValueError("Le mapping contient un image_id invalide ou dupliqué.")
-        mapping_by_id[image_id] = entry
+    try:
+        matrix, mapping = load_raw(feature_root)
+        validate_contract(matrix, mapping, cbir_config.N_DIMS)
+        if matrix.dtype != np.float32:
+            raise ValueError(f"Matrice brute de type {matrix.dtype}; float32 attendu.")
+        for entry in mapping:
+            image_id = entry["image_id"]
+            if not isinstance(image_id, int) or isinstance(image_id, bool) or image_id in mapping_by_id:
+                raise ValueError("Le mapping contient un image_id invalide ou dupliqué.")
+            mapping_by_id[image_id] = entry
+    except (OSError, TypeError, ValueError) as error:
+        if require_catalog:
+            raise
+        log.warning("Lecture de la matrice GHIM indisponible pour l'API de descripteurs : %s", error)
+        matrix = None
+        mapping_by_id.clear()
 
     personal_cache = _PersonalFeatureCache(personal_cache_size)
 
@@ -205,9 +223,10 @@ def create_features_blueprint(
 
     def extract_for_path(image_id: int, path: Path) -> np.ndarray:
         try:
-            vector = extract_raw_vector(path, preprocessing_mode=PREPROCESSING_STRETCH)
-        except (OSError, ValueError, FloatingPointError, ImageReadError) as error:
-            raise FeaturesApiError(422, f"L'image {image_id} ne peut pas être traitée.") from error
+            vector = extract_raw_vector(path, preprocessing_mode=preprocessing_mode)
+        except (OSError, ValueError, FloatingPointError, ImageReadError, EOFError,
+                SyntaxError, StructError, DecompressionBombError) as error:
+            raise FeaturesApiError(422, f"L'image {image_id} est illisible ou ne peut pas être traitée.") from error
         return _validated_vector(vector)
 
     def remember_personal(image_id: int, path: Path, vector: np.ndarray) -> None:
@@ -216,12 +235,12 @@ def create_features_blueprint(
         personal_cache.put(image_id, _fingerprint(path), vector)
 
     def ghim_path_matches(image_id: int, path: Path) -> bool:
-        entry = mapping_by_id.get(image_id)
-        if entry is None:
+        mapped = mapping_by_id.get(image_id, {}).get("path")
+        if not isinstance(mapped, str) or not mapped.startswith("dataset/"):
             return False
         try:
-            expected_path = (storage_root / entry["path"]).resolve(strict=True)
-        except OSError:
+            expected_path = resolve_dataset_image(dataset_root, mapped.removeprefix("dataset/"))
+        except (OSError, RuntimeError, ValueError):
             return False
         return expected_path == path
 
@@ -247,7 +266,15 @@ def create_features_blueprint(
             path = resolve_accessible_path(image_id)
             vector = extract_for_path(image_id, path)
             remember_personal(image_id, path, vector)
-            return _json_vector(image_id, vector)
+            if request.accept_mimetypes.best_match(("application/json", "text/html")) == "text/html":
+                values = descriptor_values(vector)
+                if values is None:
+                    raise FeaturesApiError(422, "Les descripteurs de cette image ne peuvent pas être affichés.")
+                response = make_response(render_template("descriptor_sections.html", values=values))
+                response.vary.add("Accept")
+                response.cache_control.no_store = True
+                return response
+            return _json_vector(image_id, vector, preprocessing_mode)
 
     class ExtractBatchResource(Resource):
         @_api_errors
@@ -267,7 +294,7 @@ def create_features_blueprint(
                     path = resolve_accessible_path(image_id)
                     vector = extract_for_path(image_id, path)
                     remember_personal(image_id, path, vector)
-                    results.append(_json_vector(image_id, vector))
+                    results.append(_json_vector(image_id, vector, preprocessing_mode))
                 except FeaturesApiError as error:
                     results.append({
                         "image_id": image_id,
@@ -294,7 +321,7 @@ def create_features_blueprint(
                 vector = remembered_personal(image_id, path)
             if vector is None:
                 raise FeaturesApiError(404, f"Aucun descripteur disponible pour l'image {image_id}.")
-            return _json_vector(image_id, vector)
+            return _json_vector(image_id, vector, preprocessing_mode)
 
     api.add_resource(ExtractResource, "/features/extract")
     api.add_resource(ExtractBatchResource, "/features/extract-batch")

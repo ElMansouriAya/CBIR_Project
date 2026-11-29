@@ -3,14 +3,22 @@
 from __future__ import annotations
 
 import json
+from io import BytesIO
 from pathlib import Path
 
 import numpy as np
 import pytest
 from flask import Flask
 from flask_login import LoginManager, UserMixin, login_required
+from PIL import Image as PILImage
 
+from backend.app import create_app
+from backend.config import Config
+from backend.extensions import db
+from backend.models import Image
 from backend.routes import features_routes
+from scripts.import_dataset import main
+from test_dataset import login, make_mapping, storage
 
 
 class TestUser(UserMixin):
@@ -105,11 +113,11 @@ def auth_headers():
     return {"X-Test-User": "yes"}
 
 
-def assert_feature_shape(body, image_id):
+def assert_feature_shape(body, image_id, mode="stretch"):
     assert body["image_id"] == image_id
     assert body["dimensions"] == 172
     assert body["dtype"] == "float32"
-    assert body["preprocessing_mode"] == "stretch"
+    assert body["preprocessing_mode"] == mode
     assert len(body["color"]["hsv_histogram"]) == 128
     assert len(body["color"]["color_moments"]) == 9
     assert len(body["color"]["dominant_colors"]) == 9
@@ -368,4 +376,77 @@ def test_routes_do_not_modify_matrix_or_mapping(feature_api, monkeypatch):
     client.post("/api/features/extract-batch", json={"image_ids": [10]}, headers=auth_headers())
     assert (feature_api["features_dir"] / "descriptors_raw.npy").read_bytes() == feature_api["matrix_bytes"]
     assert (feature_api["features_dir"] / "image_mapping.json").read_bytes() == feature_api["mapping_bytes"]
+
+
+@pytest.mark.parametrize("with_catalog", [False, True])
+def test_application_mounts_extraction_for_authorized_images(storage, monkeypatch, with_catalog):
+    dataset, mapping = storage
+    dataset = dataset.with_name("GHIM-10K")
+    monkeypatch.setattr(Config, "DATASET_FOLDER", str(dataset))
+    mode = "stretch" if with_catalog else "letterbox"
+    monkeypatch.setattr(Config, "CBIR_PREPROCESSING_MODE", mode)
+    make_mapping((dataset, mapping), [(1, "aircraft")])
+    y, x = np.indices((24, 32))
+    pixels = np.stack((x * 8, y * 10, (x + y) * 4), axis=-1).astype(np.uint8)
+    source = dataset / "aircraft" / "1.jpg"
+    PILImage.fromarray(pixels).save(source)
+    if with_catalog:
+        matrix = np.arange(172, dtype=np.float32).reshape(1, -1)
+        np.save(mapping.with_name("descriptors_raw.npy"), matrix)
+    main([])
+
+    app = create_app()
+    owner = app.test_client()
+    owner_id = login(owner, app)
+    assert owner.post("/gallery/upload", data={
+        "images": (BytesIO(source.read_bytes()), "photo.jpg"),
+    }).status_code == 302
+    with app.app_context():
+        image = db.session.scalar(db.select(Image).filter_by(user_id=owner_id))
+        personal_id = image.id
+        personal_path = Path(app.config["UPLOAD_FOLDER"]) / image.filepath
+
+    anonymous = app.test_client()
+    single_url = "/api/features/extract"
+    batch_url = "/api/features/extract-batch"
+    single_query = {"image_id": personal_id}
+    batch_query = {"image_ids": [personal_id, 1]}
+    assert anonymous.post(single_url, json=single_query).status_code == 401
+    assert anonymous.post(batch_url, json=batch_query).status_code == 401
+
+    single = owner.post(single_url, json=single_query)
+    batch = owner.post(batch_url, json=batch_query)
+    assert single.status_code == batch.status_code == 200
+    entries = batch.json["results"]
+    assert (batch.json["count"], batch.json["failed"]) == (2, 0)
+    assert entries[0] == single.json
+    for entry, image_id in zip(entries, [personal_id, 1]):
+        assert_feature_shape(entry, image_id, mode)
+        assert sum(entry["color"]["hsv_histogram"]) == pytest.approx(1)
+        assert sum(entry["texture"]["lbp"]) == pytest.approx(1)
+
+    if with_catalog:
+        stored = owner.get("/api/features/1")
+        assert stored.status_code == 200
+        assert stored.json["color"]["hsv_histogram"] == list(map(float, range(128)))
+
+    other = app.test_client()
+    credentials = {"username": "another-user", "password": "another-password"}
+    assert other.post("/register", data={
+        **credentials, "email": "other@example.com", "confirm": credentials["password"],
+    }).status_code == 302
+    assert other.post("/login", data=credentials).status_code == 302
+    assert other.post(single_url, json=single_query).status_code == 404
+    assert other.get(f"/api/features/{personal_id}").status_code == 404
+    denied_batch = other.post(batch_url, json=batch_query).json
+    assert denied_batch["failed"] == 1
+    assert denied_batch["results"][0]["error"]["status"] == 404
+    assert_feature_shape(denied_batch["results"][1], 1, mode)
+
+    personal_path.unlink()
+    assert owner.post(single_url, json=single_query).status_code == 404
+    personal_path.write_bytes(b"not an image")
+    unreadable = owner.post(single_url, json=single_query)
+    assert unreadable.status_code == 422
+    assert "illisible" in unreadable.json["error"]
 

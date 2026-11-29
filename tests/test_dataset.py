@@ -113,8 +113,8 @@ def test_import_keeps_reference_ids_on_rerun(storage, capsys):
         ({"image_id": 11}, "en double"),
         ({"image_id": "12"}, "entier positif"),
         ({"category": ""}, "doivent être renseignés"),
-        ({"path": "dataset/../12.jpg"}, "chemin JPEG relatif"),
-        ({"path": "dataset/C:/12.jpg"}, "chemin JPEG relatif"),
+        ({"path": "dataset/../12.jpg"}, "chemin relatif au dataset attendu"),
+        ({"path": "dataset/C:/12.jpg"}, "chemin relatif au dataset attendu"),
         ({"path": "dataset/introuvable/12.jpg"}, "image_id 12"),
     ],
 )
@@ -131,15 +131,58 @@ def test_invalid_lot_leaves_database_empty(storage, capsys, changes, message):
         assert Image.query.count() == 0
 
 
-def test_invalid_jpeg_is_refused_before_database_creation(storage, capsys):
+@pytest.mark.parametrize("image_format", ["PNG", "GIF"])
+def test_invalid_content_is_refused_before_database_creation(storage, capsys, image_format):
     dataset, _ = storage
-    make_mapping(storage, [(11, "aircraft")])
-    PILImage.new("RGB", (16, 12)).save(dataset / "aircraft/11.jpg", format="PNG")
+    make_mapping(storage, [(11, "aircraft"), (12, "aircraft")])
+    image_path = dataset / "aircraft/12.jpg"
+    PILImage.new("RGB", (16, 12)).save(image_path, format=image_format)
+    if image_format == "PNG":
+        data = image_path.read_bytes()
+        # Preserve the recognizable PNG header while truncating the pixel data.
+        image_path.write_bytes(data[:data.index(b"IDAT") + 5])
     with pytest.raises(SystemExit) as error:
         main([])
     assert error.value.code == 1
-    assert "n'est pas un JPEG" in capsys.readouterr().err
+    assert "image_id 12, dataset/aircraft/12.jpg" in capsys.readouterr().err
     assert not (dataset.parent / "test.db").exists()
+
+
+def test_import_and_serve_png_with_jpg_filename(storage, capsys):
+    dataset, _ = storage
+    make_mapping(storage, [(1, "aircraft"), (1501, "cars")])
+    png_path = dataset / "cars/1501.jpg"
+    jpeg_path = dataset / "aircraft/1.jpg"
+    PILImage.new("RGB", (16, 12)).save(png_path, format="PNG")
+
+    main([])
+    assert "2 image(s) ajoutée(s)" in capsys.readouterr().out
+    main([])
+    assert "0 image(s) ajoutée(s), 2 déjà présente(s)" in capsys.readouterr().out
+
+    app = create_app()
+    with app.app_context():
+        image = db.session.get(Image, 1501)
+        assert image is not None
+        assert (image.filename, image.filepath, image.dataset_category) == (
+            "1501.jpg", "cars/1501.jpg", "cars"
+        )
+        assert image.is_dataset and image.user_id is None
+
+    client = app.test_client()
+    url = "/dataset/file/1501"
+    assert client.get(url).status_code == 302
+    login(client, app)
+    with client.get("/dataset/file/1") as response:
+        assert response.status_code == 200
+        assert response.mimetype == "image/jpeg"
+        assert response.data == jpeg_path.read_bytes()
+    with client.get(url) as response:
+        assert response.status_code == 200
+        assert response.mimetype == "image/png"
+        assert response.headers["X-Content-Type-Options"] == "nosniff"
+        assert response.cache_control.private
+        assert response.data == png_path.read_bytes()
 
 
 def test_collision_with_personal_image_aborts_whole_import(storage, capsys):

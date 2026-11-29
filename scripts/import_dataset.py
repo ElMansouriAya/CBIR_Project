@@ -5,18 +5,17 @@ import json
 from pathlib import Path
 
 from flask import Flask
-from PIL import Image as PILImage
 from sqlalchemy import text
 from sqlalchemy.exc import SQLAlchemyError
 
 from backend.config import Config
-from backend.dataset import resolve_dataset_jpeg
+from backend.dataset import dataset_image_mimetype, resolve_dataset_image
 from backend.extensions import db
 from backend.models import Image
 
 
 def load_images(mapping_path, dataset_folder):
-    """Valide le mapping et les JPEG avant toute écriture en base."""
+    """Valide le mapping et les images JPEG ou PNG avant toute écriture en base."""
     with mapping_path.open(encoding="utf-8-sig") as stream:
         mapping = json.load(stream)
     if not isinstance(mapping, list) or not mapping:
@@ -51,12 +50,9 @@ def load_images(mapping_path, dataset_folder):
             raise ValueError(f"image_id {image_id} : filename, category ou path trop long")
 
         try:
-            path = resolve_dataset_jpeg(dataset_folder, relative_path)
-            with PILImage.open(path) as jpeg:
-                if jpeg.format != "JPEG":
-                    raise ValueError("le fichier n'est pas un JPEG")
-                jpeg.load()
-        except (OSError, RuntimeError, ValueError, PILImage.DecompressionBombError) as exc:
+            path = resolve_dataset_image(dataset_folder, relative_path)
+            dataset_image_mimetype(path, validate=True)
+        except (OSError, RuntimeError, ValueError) as exc:
             raise ValueError(f"image_id {image_id}, {storage_path} : {exc}") from exc
 
         images.append(Image(id=image_id, filename=filename, filepath=relative_path,
