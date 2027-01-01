@@ -7,7 +7,7 @@
     <p class="page-sub">Retrouvez les images GHIM qui se rapprochent de votre référence.</p>
   </div>
   {% if image %}
-  <a class="btn btn-outline-secondary" href="{{ url_for('dataset.index') }}">
+  <a class="btn btn-outline-secondary" href="{{ url_for('gallery.index' if personal else 'dataset.index') }}">
     <i class="bi bi-images" aria-hidden="true"></i> Changer d’image
   </a>
   {% endif %}
@@ -18,7 +18,7 @@
 {% endif %}
 
 {% if image %}
-{% set image_url = url_for('dataset.serve', image_id=image.id) %}
+{% set image_url = url_for('gallery.serve' if personal else 'dataset.serve', image_id=image.id) %}
 <div class="similarity-layout">
   <aside class="card-soft query-card" aria-labelledby="query-heading">
     <h2 class="section-title" id="query-heading">Image requête</h2>
@@ -27,7 +27,7 @@
     </a>
     <div class="query-meta">
       <p class="image-name">{{ image.filename }}</p>
-      <span class="category-tag">{{ image.dataset_category }}</span>
+      <span class="category-tag">{{ 'Ma galerie' if personal else image.dataset_category }}</span>
       {% if search_url %}
       <button class="btn btn-outline-secondary btn-sm" type="button" id="similarity-restart">
         Relancer la recherche
@@ -38,7 +38,8 @@
 
 {% if search_url %}
 <section id="similarity-search" aria-labelledby="similarity-heading"
-         data-query-id="{{ image.id }}" data-search-url="{{ search_url }}"
+         data-query-id="{{ image.id }}" data-personal="{{ 'true' if personal else 'false' }}"
+         data-search-url="{{ search_url }}"
          data-feedback-url="{{ feedback_url }}"
          data-image-url="{{ url_for('dataset.serve', image_id=0) }}">
   <div class="results-heading">

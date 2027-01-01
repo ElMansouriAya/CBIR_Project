@@ -1,5 +1,6 @@
 (() => {
   const search = document.querySelector("#similarity-search");
+  const isPersonal = search.dataset.personal === "true";
   const restart = document.querySelector("#similarity-restart");
   const results = document.querySelector("#similarity-results");
   const status = document.querySelector("#similarity-status");
@@ -74,7 +75,7 @@
       const data = await response.json();
       if (!response.ok) {
         status.dataset.state = "error";
-        if (!refining && response.status === 404) {
+        if (!refining && !isPersonal && response.status === 404) {
           status.textContent = "Cette image ne figure pas dans le lot indexé.";
         } else if (refining && response.status === 404) {
           sessionId = null;
@@ -111,10 +112,11 @@
     iteration.hidden = true;
     results.replaceChildren();
     updateFeedback();
-    return requestMatches(search.dataset.searchUrl, {
-      query_image_id: Number(search.dataset.queryId),
-      exclude_query: true,
-    }, false);
+    const imageId = Number(search.dataset.queryId);
+    const payload = isPersonal ? { personal_image_id: imageId } : {
+      query_image_id: imageId, exclude_query: true,
+    };
+    return requestMatches(search.dataset.searchUrl, payload, false);
   }
 
   feedback.addEventListener("change", updateFeedback);

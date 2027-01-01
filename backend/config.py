@@ -15,5 +15,6 @@ class Config:
         "DATASET_FOLDER", os.path.join(BASE_DIR, "image_storage", "dataset")
     )
     FEATURES_FOLDER = os.environ.get("FEATURES_FOLDER", os.path.join(BASE_DIR, "features"))
+    CBIR_PREPROCESSING_MODE = os.environ.get("CBIR_PREPROCESSING_MODE", "stretch")
     ALLOWED_EXTENSIONS = {"jpg", "jpeg", "png", "gif", "webp"}
     MAX_CONTENT_LENGTH = 64 * 1024 * 1024

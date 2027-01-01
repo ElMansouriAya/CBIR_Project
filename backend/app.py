@@ -56,6 +56,7 @@ def create_app():
 
     from backend.services.descriptors import load_descriptor_catalog
     app.extensions["ghim_descriptors"] = load_descriptor_catalog(app.config["FEATURES_FOLDER"])
+    register_features_api(app)
 
     # API de recherche de C (monte si le code de C et les features de B existent)
     register_search_api(app)
@@ -63,6 +64,44 @@ def create_app():
     with app.app_context():
         db.create_all()
     return app
+
+
+def register_features_api(app):
+    """Raccorde l'extraction M2 au stockage de la bibliothèque et de la galerie."""
+    from flask_login import current_user
+    from backend.dataset import resolve_dataset_image
+    from backend.models import Image
+    from backend.routes.gallery import user_image_path
+
+    def get_image_path(image_id):
+        if not current_user.is_authenticated or not 0 < image_id < 2**63:
+            return None
+        image = db.session.get(Image, image_id)
+        if image is None:
+            return None
+        try:
+            if image.is_dataset:
+                return resolve_dataset_image(app.config["DATASET_FOLDER"], image.filepath)
+            if image.user_id == current_user.id:
+                return user_image_path(image)
+        except (OSError, RuntimeError, ValueError):
+            return None
+        return None
+
+    try:
+        from backend.routes.features_routes import create_features_blueprint
+
+        blueprint = create_features_blueprint(
+            get_image_path,
+            features_dir=app.config["FEATURES_FOLDER"],
+            dataset_dir=app.config["DATASET_FOLDER"],
+            preprocessing_mode=app.config["CBIR_PREPROCESSING_MODE"],
+            require_catalog=False,
+        )
+    except (ImportError, OSError, ValueError) as error:
+        log.warning("API de descripteurs non montée : %s", error)
+        return
+    app.register_blueprint(blueprint, url_prefix="/api")
 
 
 def register_search_api(app):
@@ -76,10 +115,12 @@ def register_search_api(app):
     try:
         from backend.services.loader import load_engine
         from backend.routes.search_routes import create_search_blueprint
+        from backend.routes.similarity import personal_raw_vector
 
         engine, normalizer = load_engine(app.config["FEATURES_FOLDER"])
         bp = create_search_blueprint(
-            engine, normalizer=normalizer, auth_decorators=[login_required]
+            engine, normalizer=normalizer, auth_decorators=[login_required],
+            personal_vector_provider=personal_raw_vector, session_owner=lambda: current_user.id,
         )
 
         @bp.after_request

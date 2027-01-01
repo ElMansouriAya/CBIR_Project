@@ -118,6 +118,8 @@
               {{ icon('crop') }} Transformer
             </a>
             {{ photo_menu(img.filename, [
+              ('search', 'Images similaires', url_for('similarity.personal', image_id=img.id)),
+              ('bar-chart', 'Voir les descripteurs', url_for('gallery.descriptors', image_id=img.id)),
               ('download', 'Télécharger', url_for('gallery.download', image_id=img.id)),
               ('arrows-angle-expand', 'Ouvrir l’image', url_for('gallery.serve', image_id=img.id))
             ]) }}

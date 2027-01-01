@@ -1,7 +1,7 @@
 from flask import Blueprint, abort, current_app, render_template, request, send_file
 from flask_login import login_required
 
-from backend.dataset import resolve_dataset_jpeg
+from backend.dataset import dataset_image_mimetype, resolve_dataset_image
 from backend.extensions import db
 from backend.models import Image
 from backend.services.descriptors import image_descriptors
@@ -47,8 +47,8 @@ def index():
 def serve(image_id):
     image = get_dataset_image_or_404(image_id)
     try:
-        path = resolve_dataset_jpeg(current_app.config["DATASET_FOLDER"], image.filepath)
-        response = send_file(path, mimetype="image/jpeg")
+        path = resolve_dataset_image(current_app.config["DATASET_FOLDER"], image.filepath)
+        response = send_file(path, mimetype=dataset_image_mimetype(path))
     except (OSError, RuntimeError, ValueError):
         abort(404)
     response.cache_control.private = True

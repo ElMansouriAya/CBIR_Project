@@ -2,6 +2,7 @@ import os
 import uuid
 import io
 import zipfile
+from pathlib import Path
 from flask import (Blueprint, render_template, request, redirect, url_for,
                    flash, send_file, abort, current_app)
 from flask_login import login_required, current_user
@@ -31,12 +32,28 @@ def _is_real_image(file_storage):
         file_storage.stream.seek(0)
 
 
+def find_user_image(image_id):
+    """Recherche un identifiant dans les images personnelles du compte courant."""
+    if not 0 < image_id < 2**63:
+        return None
+    return db.session.scalar(db.select(Image).filter_by(
+        id=image_id, user_id=current_user.id, is_dataset=False
+    ))
+
+
 def get_user_image_or_404(image_id):
-    """Retourne l'image seulement si elle appartient à l'utilisateur connecté."""
-    img = db.session.get(Image, image_id)
-    if img is None or img.user_id != current_user.id:
+    img = find_user_image(image_id)
+    if img is None:
         abort(404)
     return img
+
+
+def user_image_path(image):
+    root = Path(current_app.config["UPLOAD_FOLDER"]).resolve()
+    path = (root / image.filepath).resolve(strict=True)
+    if not path.is_relative_to(root / str(image.user_id)) or not path.is_file():
+        raise FileNotFoundError("Le fichier doit appartenir au dossier du compte.")
+    return path
 
 
 @gallery_bp.route("/")
@@ -110,12 +127,24 @@ def upload():
     return redirect(url_for("gallery.index", category=cat_id))
 
 
+@gallery_bp.get("/<int:image_id>/descripteurs")
+@login_required
+def descriptors(image_id):
+    image = get_user_image_or_404(image_id)
+    endpoint = "cbir_features.extractresource"
+    extract_url = url_for(endpoint) if endpoint in current_app.view_functions else None
+    return render_template("descriptors.html", image=image, values=None, extract_url=extract_url)
+
+
 @gallery_bp.route("/file/<int:image_id>")
 @login_required
 def serve(image_id):
     """Sert l'image à l'affichage (protégé : seul le propriétaire y accède)."""
     img = get_user_image_or_404(image_id)
-    return send_file(os.path.join(current_app.config["UPLOAD_FOLDER"], img.filepath))
+    try:
+        return send_file(user_image_path(img))
+    except (OSError, RuntimeError, ValueError):
+        abort(404)
 
 
 @gallery_bp.route("/download/<int:image_id>")

@@ -1,0 +1,123 @@
+{% macro value_table(label, columns, row_names, rows) %}
+<div class="descriptor-table" tabindex="0" role="region" aria-label="{{ label }}">
+  <table class="table table-sm mb-0 descriptor-values">
+    <caption class="visually-hidden">{{ label }}</caption>
+    <thead>
+      <tr>
+        <th scope="col"></th>
+        {% for column in columns %}<th scope="col" class="text-end">{{ column }}</th>{% endfor %}
+      </tr>
+    </thead>
+    <tbody>
+      {% for row in rows %}
+      <tr>
+        <th scope="row">{{ row_names[loop.index0] }}</th>
+        {% for value in row %}<td class="text-end" title="{{ value }}">{{ '%.4f'|format(value) }}</td>{% endfor %}
+      </tr>
+      {% endfor %}
+    </tbody>
+  </table>
+</div>
+{% endmacro %}
+
+{% macro hsv_chart(label, channel, frequencies, maximum, unit) %}
+{% set step = maximum // (frequencies|length) %}
+<figure class="descriptor-hsv-chart" data-channel="{{ channel }}" aria-labelledby="hsv-{{ channel }}">
+  <figcaption class="fw-semibold" id="hsv-{{ channel }}">{{ label }}</figcaption>
+  <div class="descriptor-hsv-scale" aria-hidden="true">
+    <span>0 %</span><span>100 %</span>
+  </div>
+  <ul class="descriptor-hsv-bins list-unstyled mb-0">
+    {% for frequency in frequencies %}
+    {% set start = loop.index0 * step %}
+    <li class="descriptor-hsv-row">
+      <span class="descriptor-hsv-range">{{ start }}–{{ start + step }}{{ unit }}</span>
+      <span class="descriptor-hsv-track" aria-hidden="true">
+        <span class="descriptor-hsv-bar" style="--hsv-frequency: {{ frequency }}%;{% if channel == 'h' %} --hsv-hue: {{ start + step / 2 }};{% endif %}"></span>
+      </span>
+      <span class="descriptor-hsv-frequency">{{ ('%.2f'|format(frequency))|replace('.', ',') }} %</span>
+    </li>
+    {% endfor %}
+  </ul>
+</figure>
+{% endmacro %}
+
+<section class="mb-3" aria-labelledby="descriptor-color">
+  <h2 class="section-title descriptor-heading" id="descriptor-color"><i class="bi bi-palette" aria-hidden="true"></i> Couleur</h2>
+  <div class="row g-3">
+    <div class="col-12">
+      <article class="card-soft">
+        <h3 class="h6 fw-semibold">Histogramme HSV</h3>
+        <p class="small text-muted">Fréquence des pixels par intervalle, calculée à partir des 128 cases conjointes.</p>
+        <div class="descriptor-hsv-charts descriptor-values">
+          {{ hsv_chart('Teinte (H)', 'h', values.hsv_percent.h, 360, '°') }}
+          {{ hsv_chart('Saturation (S)', 's', values.hsv_percent.s, 100, ' %') }}
+          {{ hsv_chart('Valeur (V)', 'v', values.hsv_percent.v, 100, ' %') }}
+        </div>
+        <details class="descriptor-details mt-3">
+          <summary class="small">Valeurs des 128 cases conjointes</summary>
+          <div class="descriptor-heatmap mb-3" aria-hidden="true">
+            {% for row in values.histogram %}
+            <span class="small text-muted">H{{ loop.index0 }}</span>
+            {% for value in row %}
+            <span class="descriptor-bin" style="--bin-intensity: {{ value / values.histogram_peak }}"
+                  title="{{ '%.4f'|format(value) }}"></span>
+            {% endfor %}
+            {% endfor %}
+          </div>
+          {{ value_table('Histogramme HSV', range(16), ('H0', 'H1', 'H2', 'H3', 'H4', 'H5', 'H6', 'H7'), values.histogram) }}
+        </details>
+      </article>
+    </div>
+    <div class="col-lg-5">
+      <article class="card-soft h-100">
+        <h3 class="h6 fw-semibold">Couleurs dominantes</h3>
+        <ol class="descriptor-palette">
+          {% for color in values.dominant_colors %}
+          <li class="palette-item">
+            <span class="descriptor-swatch" style="background-color: {{ color.hex }}" aria-hidden="true"></span>
+            <div class="descriptor-values">
+              <span class="small fw-semibold">{{ color.hex|upper }}</span>
+              <div class="small text-muted">
+                H {{ '%.3f'|format(color.hsv[0]) }} · S {{ '%.3f'|format(color.hsv[1]) }} · V {{ '%.3f'|format(color.hsv[2]) }}
+              </div>
+            </div>
+          </li>
+          {% endfor %}
+        </ol>
+      </article>
+    </div>
+    <div class="col-lg-7">
+      <article class="card-soft h-100">
+        <h3 class="h6 fw-semibold">Moments de couleur</h3>
+        {{ value_table('Moments de couleur', ('Moyenne', 'Écart-type', 'Asymétrie'), ('H', 'S', 'V'), values.moments) }}
+      </article>
+    </div>
+  </div>
+</section>
+
+<section aria-labelledby="descriptor-texture">
+  <h2 class="section-title descriptor-heading" id="descriptor-texture"><i class="bi bi-grid-3x3" aria-hidden="true"></i> Texture</h2>
+  <div class="row g-3">
+    <div class="col-lg-7">
+      <article class="card-soft h-100">
+        <h3 class="h6 fw-semibold">GLCM par angle</h3>
+        {{ value_table('GLCM par angle', ('0°', '45°', '90°', '135°'), ('Contraste', 'Corrélation', 'Énergie', 'Homogénéité'), values.glcm) }}
+      </article>
+    </div>
+    <div class="col-lg-5">
+      <article class="card-soft h-100">
+        <h3 class="h6 fw-semibold">Histogramme LBP</h3>
+        <ol class="list-unstyled mb-0 descriptor-values">
+          {% for value in values.lbp %}
+          <li class="descriptor-lbp">
+            <span>Case {{ loop.index0 }}</span>
+            <meter min="0" max="1" value="{{ value }}" aria-label="Poids de la case {{ loop.index0 }}"></meter>
+            <span class="text-end">{{ '%.4f'|format(value) }}</span>
+          </li>
+          {% endfor %}
+        </ol>
+      </article>
+    </div>
+  </div>
+</section>

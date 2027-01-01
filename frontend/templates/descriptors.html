@@ -1,127 +1,46 @@
 {% extends "base.html" %}
 {% block title %}Descripteurs de l’image · VisualVault{% endblock %}
 
-{% macro value_table(label, columns, row_names, rows) %}
-<div class="descriptor-table" tabindex="0" role="region" aria-label="{{ label }}">
-  <table class="table table-sm mb-0 descriptor-values">
-    <caption class="visually-hidden">{{ label }}</caption>
-    <thead>
-      <tr>
-        <th scope="col"></th>
-        {% for column in columns %}<th scope="col" class="text-end">{{ column }}</th>{% endfor %}
-      </tr>
-    </thead>
-    <tbody>
-      {% for row in rows %}
-      <tr>
-        <th scope="row">{{ row_names[loop.index0] }}</th>
-        {% for value in row %}<td class="text-end" title="{{ value }}">{{ '%.4f'|format(value) }}</td>{% endfor %}
-      </tr>
-      {% endfor %}
-    </tbody>
-  </table>
-</div>
-{% endmacro %}
-
 {% block content %}
 <header class="page-header">
   <div>
     <h1 class="page-title">Descripteurs de l’image</h1>
     <p class="page-sub">Examinez la couleur et la texture de votre image de référence.</p>
   </div>
-  <a class="btn btn-outline-secondary" href="{{ url_for('dataset.index') }}">
-    <i class="bi bi-arrow-left" aria-hidden="true"></i> Retour à la bibliothèque
+  <a class="btn btn-outline-secondary" href="{{ url_for('dataset.index' if image.is_dataset else 'gallery.index') }}">
+    <i class="bi bi-arrow-left" aria-hidden="true"></i>
+    {{ 'Retour à la bibliothèque' if image.is_dataset else 'Retour à ma galerie' }}
   </a>
 </header>
 
-{% set image_url = url_for('dataset.serve', image_id=image.id) %}
+{% set image_url = url_for('dataset.serve' if image.is_dataset else 'gallery.serve', image_id=image.id) %}
 <div class="card-soft descriptor-preview">
   <a class="tile" href="{{ image_url }}">
     <img src="{{ image_url }}" alt="{{ image.filename }}">
   </a>
   <div>
     <h2 class="section-title text-break">{{ image.filename }}</h2>
-    <span class="category-tag">{{ image.dataset_category }}</span>
+    <span class="category-tag">{{ image.dataset_category if image.is_dataset else 'Ma galerie' }}</span>
   </div>
 </div>
 
 {% if values %}
-<section class="mb-3" aria-labelledby="descriptor-color">
-  <h2 class="section-title descriptor-heading" id="descriptor-color"><i class="bi bi-palette" aria-hidden="true"></i> Couleur</h2>
-  <div class="row g-3">
-    <div class="col-lg-7">
-      <article class="card-soft h-100">
-        <h3 class="h6 fw-semibold">Histogramme HSV</h3>
-        <p class="small text-muted">8 groupes de teinte. Chaque groupe contient 16 cases de saturation × valeur.</p>
-        <div class="descriptor-heatmap" aria-hidden="true">
-          {% for row in values.histogram %}
-          <span class="small text-muted">H{{ loop.index0 }}</span>
-          {% for value in row %}
-          <span class="descriptor-bin" style="--bin-intensity: {{ value / values.histogram_peak }}"
-                title="{{ '%.4f'|format(value) }}"></span>
-          {% endfor %}
-          {% endfor %}
-        </div>
-        <p class="small text-muted mt-2 mb-0" aria-hidden="true">Les cases foncées ont un poids plus élevé.</p>
-        <details class="descriptor-details mt-3">
-          <summary class="small">Valeurs des 128 cases</summary>
-          {{ value_table('Histogramme HSV', range(16), ('H0', 'H1', 'H2', 'H3', 'H4', 'H5', 'H6', 'H7'), values.histogram) }}
-        </details>
-      </article>
-    </div>
-    <div class="col-lg-5 d-flex flex-column gap-3">
-      <article class="card-soft">
-        <h3 class="h6 fw-semibold">Couleurs dominantes</h3>
-        <ol class="descriptor-palette">
-          {% for color in values.dominant_colors %}
-          <li class="palette-item">
-            <span class="descriptor-swatch" style="background-color: {{ color.hex }}" aria-hidden="true"></span>
-            <div class="descriptor-values">
-              <span class="small fw-semibold">{{ color.hex|upper }}</span>
-              <div class="small text-muted">
-                H {{ '%.3f'|format(color.hsv[0]) }} · S {{ '%.3f'|format(color.hsv[1]) }} · V {{ '%.3f'|format(color.hsv[2]) }}
-              </div>
-            </div>
-          </li>
-          {% endfor %}
-        </ol>
-      </article>
-      <article class="card-soft flex-grow-1">
-        <h3 class="h6 fw-semibold">Moments de couleur</h3>
-        {{ value_table('Moments de couleur', ('Moyenne', 'Écart-type', 'Asymétrie'), ('H', 'S', 'V'), values.moments) }}
-      </article>
-    </div>
-  </div>
-</section>
-
-<section aria-labelledby="descriptor-texture">
-  <h2 class="section-title descriptor-heading" id="descriptor-texture"><i class="bi bi-grid-3x3" aria-hidden="true"></i> Texture</h2>
-  <div class="row g-3">
-    <div class="col-lg-7">
-      <article class="card-soft h-100">
-        <h3 class="h6 fw-semibold">GLCM par angle</h3>
-        {{ value_table('GLCM par angle', ('0°', '45°', '90°', '135°'), ('Contraste', 'Corrélation', 'Énergie', 'Homogénéité'), values.glcm) }}
-      </article>
-    </div>
-    <div class="col-lg-5">
-      <article class="card-soft h-100">
-        <h3 class="h6 fw-semibold">Histogramme LBP</h3>
-        <ol class="list-unstyled mb-0 descriptor-values">
-          {% for value in values.lbp %}
-          <li class="descriptor-lbp">
-            <span>Case {{ loop.index0 }}</span>
-            <meter min="0" max="1" value="{{ value }}" aria-label="Poids de la case {{ loop.index0 }}"></meter>
-            <span class="text-end">{{ '%.4f'|format(value) }}</span>
-          </li>
-          {% endfor %}
-        </ol>
-      </article>
-    </div>
-  </div>
-</section>
-{% else %}
+{% include "descriptor_sections.html" %}
+{% elif extract_url %}
+<p class="alert alert-info" id="descriptor-status" role="status" hidden>Calcul des descripteurs en cours…</p>
+<div id="descriptor-results" data-extract-url="{{ extract_url }}" data-image-id="{{ image.id }}"></div>
+<noscript><p class="alert alert-info">Activez JavaScript pour calculer les descripteurs de cette photo.</p></noscript>
+{% elif image.is_dataset %}
 <p class="alert alert-warning" role="status">
   Les descripteurs sont indisponibles pour cette image. Le lot chargé ne contient pas de vecteur exploitable associé à cette image GHIM.
 </p>
+{% else %}
+<p class="alert alert-warning" role="status">Le service de calcul des descripteurs est indisponible.</p>
+{% endif %}
+{% endblock %}
+
+{% block scripts %}
+{% if extract_url %}
+<script defer src="{{ url_for('static', filename='js/descriptors.js', v=asset_v('js/descriptors.js')) }}"></script>
 {% endif %}
 {% endblock %}
