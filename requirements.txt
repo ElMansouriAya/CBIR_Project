@@ -22,3 +22,8 @@ Flask-SQLAlchemy
 Flask-Login
 python-dotenv
 Pillow
+
+# --- Mini-projet 2 : recherche de modèles 3D (shape3d) ---
+trimesh
+scipy
+networkx
