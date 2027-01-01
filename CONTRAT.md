@@ -5,11 +5,12 @@
 ---
 
 ## 1. Fichiers livrés par B (dossier `features/`)
-;;;;;;;;;;;;;;;;;;;;;;| Fichier | Contenu |
+
+| Fichier | Contenu |
 |---|---|
 | `descriptors_raw.npy` | Matrice **(N, 172)**, `float32`, **non normalisée**, sans NaN ni inf |
 | `image_mapping.json` | Une entrée par ligne de la matrice, **dans le même ordre** |
-9zA
+
 Exemple d'une entrée de `image_mapping.json` :
 
 ```json
