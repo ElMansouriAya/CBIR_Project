@@ -28,6 +28,7 @@ MATRIX_FILE = "descriptors_3d_raw.npy"
 MAPPING_FILE = "mapping_3d.json"
 TEXT_FIELDS = ("filename", "category", "path")
 MAPPING_FIELDS = ("index", "model_id", *TEXT_FIELDS, "thumbnail")
+TIE_SEED = 42  # départage les modèles à égale distance, toujours de la même façon
 
 
 class SearchEngine3D:
@@ -61,7 +62,9 @@ class SearchEngine3D:
         exclude_query : retire la requête de ses propres résultats
 
         Retourne une liste de dictionnaires, du plus proche au plus éloigné. Elle est
-        plus courte que `scope` si la base ne contient pas assez de modèles.
+        plus courte que `scope` si la base ne contient pas assez de modèles. Les modèles
+        à égale distance sont départagés au hasard, mais toujours de la même façon pour
+        une même requête.
 
         Lève ValueError si `scope` ou `descriptors` est invalide, KeyError si
         `model_id` est inconnu.
@@ -74,10 +77,15 @@ class SearchEngine3D:
 
         row = self._rows[model_id]
         weights = block_weights(descriptors)
+        # Les ex æquo sont départagés au hasard, avec une graine fixe par requête.
+        # Sinon ils suivraient l'ordre du mapping, qui est rangé par classe.
+        shuffled = np.random.default_rng([TIE_SEED, row]).permutation(len(self.X))
+        position = int(np.flatnonzero(shuffled == row)[0])
         order, distances = search(
-            self.X[row], self.X, scope=scope,
-            exclude_index=row if exclude_query else None, weights=weights,
+            self.X[row], self.X[shuffled], scope=scope,
+            exclude_index=position if exclude_query else None, weights=weights,
         )
+        order = shuffled[order]
         d_max = self._max_distance(descriptors, weights)
 
         results = []

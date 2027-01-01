@@ -252,6 +252,54 @@ def test_invalid_descriptors(engine, descriptors):
         engine.search(1000, descriptors=descriptors)
 
 
+# --- Ex æquo ------------------------------------------------------------------
+N_NULL = 40  # les 40 premiers modèles ont un vecteur de graphe nul
+
+
+def make_tied_matrix():
+    matrix = make_matrix()
+    matrix[:N_NULL, slice(*config.BLOCKS["graph_eigenvalues"])] = 0
+    return matrix
+
+
+@pytest.fixture
+def tied_engine(tmp_path):
+    return load_engine_3d(write_features(tmp_path, matrix=make_tied_matrix()))
+
+
+def test_ties_do_not_follow_the_mapping_order(tied_engine):
+    for query in range(N_NULL):
+        results = tied_engine.search(1000 - query, ["graph_eigenvalues"])
+        rows = [1000 - r["model_id"] for r in results]
+
+        assert all(r["distance"] == 0 for r in results)
+        assert all(row < N_NULL for row in rows)
+        assert rows != sorted(rows)
+        assert rows != [row for row in range(N_NULL) if row != query][:10]
+
+
+def test_ties_are_always_broken_the_same_way(tmp_path, tied_engine):
+    new_engine = load_engine_3d(tmp_path)  # mêmes fichiers que tied_engine
+    for query in (0, 17, N_MODELS - 1):  # la dernière n'a pas un vecteur nul
+        first = tied_engine.search(1000 - query, ["graph_eigenvalues"])
+        assert tied_engine.search(1000 - query, ["graph_eigenvalues"]) == first
+        assert new_engine.search(1000 - query, ["graph_eigenvalues"]) == first
+
+
+@pytest.mark.parametrize("descriptors", [["graph_eigenvalues"], ALL_DESCRIPTORS])
+@pytest.mark.parametrize("query", [0, 17, N_MODELS - 1])
+def test_shuffling_keeps_distances_and_excludes_the_query(tied_engine, descriptors, query):
+    expected = expected_distances(make_tied_matrix(), query, descriptors)
+
+    results = tied_engine.search(1000 - query, descriptors, scope=100)
+    rows = [1000 - r["model_id"] for r in results]
+
+    assert sorted(rows) == [row for row in range(N_MODELS) if row != query]
+    distances = [r["distance"] for r in results]
+    assert distances == sorted(distances)
+    assert distances == pytest.approx([expected[row] for row in rows])
+
+
 # --- Route --------------------------------------------------------------------
 def make_client(engine, **kwargs):
     app = Flask(__name__)
