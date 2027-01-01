@@ -64,7 +64,13 @@ def test_descriptors_require_login_and_match_ghim_id_not_row_number(storage):
     assert "#FF0000" not in page
     assert "#FF0000" in client.get("/dataset/7/descripteurs").get_data(as_text=True)
     assert page.count('class="descriptor-bin"') == 128
-    assert page.count('class="descriptor-hsv-row"') == 16
+    assert page.count('class="descriptor-hsv-line"') == 3
+    assert page.count('class="descriptor-hsv-area"') == 3
+    assert page.count('class="descriptor-hsv-point"') == 16
+    assert 'aria-label="225° ≤ H &lt; 270°, 100,0 %"' in page
+    assert 'aria-label="75 % ≤ S ≤ 100 %, 100,0 %"' in page
+    assert 'aria-label="75 % ≤ V ≤ 100 %, 100,0 %"' in page
+    assert "Valeurs des 128 cases conjointes" in page
     assert page.count("<meter ") == 10
     for heading in DESCRIPTOR_HEADINGS:
         assert heading in page
@@ -151,7 +157,8 @@ def test_personal_descriptor_page_uses_the_protected_extraction_api(storage):
     assert fragment.status_code == 200 and fragment.mimetype == "text/html"
     content = fragment.get_data(as_text=True)
     assert all(heading in content for heading in DESCRIPTOR_HEADINGS)
-    assert content.count('class="descriptor-hsv-row"') == 16
+    assert content.count('class="descriptor-hsv-line"') == 3
+    assert content.count('class="descriptor-hsv-point"') == 16
     assert content.count('class="descriptor-bin"') == 128
     assert owner.post(endpoint, json={"image_id": image_id}).json["dimensions"] == N_DIMS
 

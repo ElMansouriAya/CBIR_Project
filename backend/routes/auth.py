@@ -1,10 +1,22 @@
 from urllib.parse import urlparse
-from flask import Blueprint, render_template, request, redirect, url_for, flash
+from flask import Blueprint, abort, current_app, flash, redirect, render_template, request, send_file, url_for
 from flask_login import login_user, logout_user, login_required, current_user
+from backend.dataset import resolve_dataset_jpeg
 from backend.extensions import db
 from backend.models import User
 
 auth_bp = Blueprint("auth", __name__)
+
+
+@auth_bp.get("/auth-cover.jpg")
+def cover():
+    try:
+        path = resolve_dataset_jpeg(current_app.config["DATASET_FOLDER"], "sea shores/9_4503.jpg")
+    except (OSError, RuntimeError, ValueError):
+        abort(404)
+    response = send_file(path, mimetype="image/jpeg", max_age=86400)
+    response.headers["X-Content-Type-Options"] = "nosniff"
+    return response
 
 
 def _safe_next(target):

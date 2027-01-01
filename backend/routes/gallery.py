@@ -136,6 +136,12 @@ def descriptors(image_id):
     return render_template("descriptors.html", image=image, values=None, extract_url=extract_url)
 
 
+@gallery_bp.get("/<int:image_id>/apercu")
+@login_required
+def preview(image_id):
+    return render_template("gallery_preview.html", image=get_user_image_or_404(image_id))
+
+
 @gallery_bp.route("/file/<int:image_id>")
 @login_required
 def serve(image_id):

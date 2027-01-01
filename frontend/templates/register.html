@@ -6,11 +6,14 @@
 {% block page_modifier %} register-page{% endblock %}
 {% block heading %}Créer un compte{% endblock %}
 {% block fields %}
-  {{ field('register-username', 'username', 'Nom d’utilisateur', 'text', 'username') }}
-  {{ field('register-email', 'email', 'Adresse e-mail', 'email', 'email') }}
+  {{ field('register-username', 'username', 'Nom d’utilisateur', 'text', 'username',
+           placeholder='Votre nom d’utilisateur') }}
+  {{ field('register-email', 'email', 'Adresse e-mail', 'email', 'email',
+           placeholder='nom@exemple.com') }}
   {{ field('register-password', 'password', 'Mot de passe', 'password', 'new-password',
-           minlength=8, hint='8 caractères minimum') }}
-  {{ field('register-confirm', 'confirm', 'Confirmez le mot de passe', 'password', 'new-password') }}
+           placeholder='Votre mot de passe', minlength=8, hint='8 caractères minimum') }}
+  {{ field('register-confirm', 'confirm', 'Confirmez le mot de passe', 'password', 'new-password',
+           placeholder='Saisissez à nouveau le mot de passe') }}
 {% endblock %}
 {% block submit %}Créer le compte{% endblock %}
 {% block footer %}Déjà inscrit ? <a href="{{ url_for('auth.login') }}">Se connecter</a>{% endblock %}

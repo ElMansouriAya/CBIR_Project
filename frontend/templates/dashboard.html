@@ -86,9 +86,8 @@
     <ul class="dash-recent collection-scroll" aria-labelledby="recent-heading" tabindex="0">
       {% for image in recent_images %}
       <li>
-        {% set file_url = url_for('gallery.serve', image_id=image.id) %}
-        <a href="{{ file_url }}">
-          <img src="{{ file_url }}" alt="" loading="lazy">
+        <a href="{{ url_for('gallery.preview', image_id=image.id) }}">
+          <img src="{{ url_for('gallery.serve', image_id=image.id) }}" alt="" loading="lazy">
           <span class="dash-recent-meta">
             <strong title="{{ image.filename }}">{{ image.filename }}</strong>
             {% if image.created_at %}
