@@ -920,7 +920,7 @@ a.dash-stat:hover { border-color: var(--line); color: var(--ink); }
   content: "";
   pointer-events: none;
 }
-.dash-tile:hover img { transform: scale(1.04); }
+.dash-tile:hover img { transform: scale(1.05); }
 .dash-tile-label {
   position: absolute;
   z-index: 1;
@@ -1101,6 +1101,23 @@ a.dash-stat:hover { border-color: var(--line); color: var(--ink); }
 .relevance-choice:has(input:checked) { border-color: var(--violet); color: var(--violet-dark); }
 .relevance-choice:has(input:disabled) { opacity: .65; cursor: not-allowed; }
 
+/* Aperçu d'une image personnelle. */
+.gallery-preview {
+  display: grid;
+  gap: var(--vv-3);
+  margin: var(--site-gap) 0 0;
+}
+.gallery-preview img {
+  display: block;
+  width: 100%;
+  height: auto;
+  max-height: 75vh;
+  max-height: 75dvh;
+  object-fit: contain;
+  border-radius: var(--radius-field);
+  background: var(--vv-photo-mat);
+}
+
 /* Fiche des descripteurs */
 .descriptor-preview {
   display: grid;
@@ -1120,12 +1137,11 @@ a.dash-stat:hover { border-color: var(--line); color: var(--ink); }
 .descriptor-table tbody tr:last-child > * { border-bottom: 0; }
 .descriptor-hsv-charts {
   display: grid;
-  grid-template-columns: repeat(auto-fit, minmax(min(100%, 17rem), 1fr));
+  grid-template-columns: repeat(3, minmax(0, 1fr));
   gap: var(--vv-3);
 }
 .descriptor-hsv-chart {
-  --hsv-range-width: 4.75rem;
-  --hsv-frequency-width: 4rem;
+  --hsv-color: #B8263A;
   min-width: 0;
   margin: 0;
   padding: var(--vv-3);
@@ -1133,39 +1149,113 @@ a.dash-stat:hover { border-color: var(--line); color: var(--ink); }
   border-radius: var(--radius-field);
   background: var(--bg);
 }
-.descriptor-hsv-scale {
-  display: flex;
-  justify-content: space-between;
-  margin-inline: calc(var(--hsv-range-width) + var(--vv-2)) calc(var(--hsv-frequency-width) + var(--vv-2));
+.descriptor-hsv-chart[data-channel="s"] { --hsv-color: #157744; }
+.descriptor-hsv-chart[data-channel="v"] { --hsv-color: #235ABE; }
+.descriptor-hsv-chart figcaption { color: var(--hsv-color); }
+.descriptor-hsv-plot {
+  --hsv-plot-height: 9rem;
+  display: grid;
+  grid-template-columns: auto minmax(0, 1fr);
+  gap: var(--vv-2);
+  margin-top: var(--vv-3);
   color: var(--muted);
   font-size: .6875rem;
+  line-height: 1;
+}
+.descriptor-hsv-scale {
+  display: flex;
+  flex-direction: column;
+  justify-content: space-between;
+  height: calc(var(--hsv-plot-height) + 1em);
+  margin-top: -.5em;
+  text-align: right;
   white-space: nowrap;
 }
-.descriptor-hsv-bins { display: grid; gap: var(--vv-1); }
-.descriptor-hsv-row {
+.descriptor-hsv-bins {
+  position: relative;
   display: grid;
-  grid-template-columns: var(--hsv-range-width) minmax(0, 1fr) var(--hsv-frequency-width);
+  grid-template-columns: repeat(var(--hsv-bin-count), minmax(0, 1fr));
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+.descriptor-hsv-series { position: relative; min-width: 0; }
+.descriptor-hsv-series::before, .descriptor-hsv-curve {
+  position: absolute;
+  inset: 0 0 auto;
+  height: var(--hsv-plot-height);
+  pointer-events: none;
+}
+.descriptor-hsv-series::before {
+  border-inline-start: 1px solid var(--line);
+  border-block-end: 1px solid var(--line);
+  background: repeating-linear-gradient(to bottom, var(--line) 0 1px, transparent 1px 25%);
+  content: "";
+}
+.descriptor-hsv-curve { width: 100%; overflow: visible; }
+.descriptor-hsv-area { fill: var(--hsv-color); fill-opacity: .12; }
+.descriptor-hsv-line {
+  fill: none;
+  stroke: var(--hsv-color);
+  stroke-width: .125rem;
+  stroke-linecap: round;
+  stroke-linejoin: round;
+  vector-effect: non-scaling-stroke;
+}
+.descriptor-hsv-bin {
+  display: flex;
+  flex-direction: column;
   align-items: center;
-  gap: var(--vv-2);
-  min-height: 1.25rem;
+  gap: .375rem;
+  min-width: 0;
 }
-.descriptor-hsv-range { color: var(--muted); white-space: nowrap; }
-.descriptor-hsv-frequency { text-align: end; font-weight: 600; white-space: nowrap; }
+.descriptor-hsv-range { text-align: center; white-space: nowrap; }
+.descriptor-hsv-chart[data-channel="h"] .descriptor-hsv-range { display: grid; gap: .125rem; }
 .descriptor-hsv-track {
-  overflow: hidden;
-  height: .5625rem;
-  border-radius: 1rem;
-  background: var(--line);
+  position: relative;
+  width: 100%;
+  height: var(--hsv-plot-height);
+  cursor: help;
 }
-.descriptor-hsv-bar {
-  display: block;
-  width: clamp(0%, var(--hsv-frequency), 100%);
-  height: 100%;
-  border-radius: inherit;
-  background: var(--violet);
+.descriptor-hsv-track:focus-visible { outline-offset: -.1875rem; }
+.descriptor-hsv-point {
+  position: absolute;
+  left: 50%;
+  bottom: clamp(0%, var(--hsv-frequency), 100%);
+  translate: -50% 50%;
+  width: .4375rem;
+  height: .4375rem;
+  border-radius: 50%;
+  background: var(--hsv-color);
+  box-shadow: 0 0 0 1px var(--white);
 }
-.descriptor-hsv-chart[data-channel="h"] .descriptor-hsv-bar { background: hsl(var(--hsv-hue) 62% 44%); }
-.descriptor-hsv-chart[data-channel="v"] .descriptor-hsv-bar { background: var(--violet-dark); }
+.descriptor-hsv-bin:is(:hover, :focus-within) .descriptor-hsv-point {
+  outline: 1px solid var(--hsv-color);
+  outline-offset: .1875rem;
+}
+.descriptor-hsv-tooltip {
+  position: absolute;
+  z-index: 1;
+  inset: .375rem .25rem auto;
+  display: none;
+  flex-wrap: wrap;
+  justify-content: center;
+  gap: .25rem .5rem;
+  padding: .375rem .5rem;
+  border: 1px solid var(--line);
+  border-radius: .5rem;
+  background: var(--white);
+  box-shadow: var(--shadow-card);
+  color: var(--ink);
+  font-size: .75rem;
+  line-height: 1.25;
+  text-align: center;
+  pointer-events: none;
+}
+.descriptor-hsv-bin:is(:hover, :focus-within) .descriptor-hsv-tooltip { display: flex; }
+.descriptor-hsv-bins:has(.descriptor-hsv-bin:hover) .descriptor-hsv-bin:not(:hover) .descriptor-hsv-tooltip {
+  display: none;
+}
 .descriptor-details summary { align-content: center; min-height: var(--vv-control); cursor: pointer; }
 .descriptor-heatmap {
   display: grid;
@@ -1280,6 +1370,7 @@ a.dash-stat:hover { border-color: var(--line); color: var(--ink); }
   .dash-text-link { min-height: var(--field-height); }
   .dash-empty { min-height: 13.75rem; }
   .dash-empty .btn { --vv-control: var(--field-height); }
+  .descriptor-hsv-charts { grid-template-columns: minmax(0, 1fr); }
 }
 
 @media (width < 36em) {

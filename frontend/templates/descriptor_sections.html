@@ -21,24 +21,42 @@
 {% endmacro %}
 
 {% macro hsv_chart(label, channel, frequencies, maximum, unit) %}
-{% set step = maximum // (frequencies|length) %}
+{% set count = frequencies|length %}
+{% set step = maximum // count %}
+{# Sur l’axe horizontal, chaque point est au centre de son intervalle. #}
+{% set points %}
+  {%- for frequency in frequencies -%}
+    {{ loop.index0 * 2 + 1 }},{{ 100 - ([frequency, 100]|min) }}{{ ' ' if not loop.last }}
+  {%- endfor -%}
+{% endset %}
 <figure class="descriptor-hsv-chart" data-channel="{{ channel }}" aria-labelledby="hsv-{{ channel }}">
   <figcaption class="fw-semibold" id="hsv-{{ channel }}">{{ label }}</figcaption>
-  <div class="descriptor-hsv-scale" aria-hidden="true">
-    <span>0 %</span><span>100 %</span>
+  <div class="descriptor-hsv-plot">
+    <div class="descriptor-hsv-scale" aria-hidden="true">
+      {% for tick in (100, 75, 50, 25, 0) %}<span>{{ tick }} %</span>{% endfor %}
+    </div>
+    <div class="descriptor-hsv-series">
+      <svg class="descriptor-hsv-curve" viewBox="0 0 {{ count * 2 }} 100" preserveAspectRatio="none" aria-hidden="true">
+        <polygon class="descriptor-hsv-area" points="1,100 {{ points }} {{ count * 2 - 1 }},100"></polygon>
+        <polyline class="descriptor-hsv-line" points="{{ points }}"></polyline>
+      </svg>
+      <ul class="descriptor-hsv-bins" style="--hsv-bin-count: {{ count }}">
+        {% for frequency in frequencies %}
+        {% set start = loop.index0 * step %}
+        {% set end = start + step %}
+        {% set interval = start ~ unit ~ ' ≤ ' ~ (channel|upper) ~ (' ≤ ' if loop.last else ' < ') ~ end ~ unit %}
+        {% set percentage = frequency|string|replace('.', ',') ~ ' %' %}
+        <li class="descriptor-hsv-bin">
+          <span class="descriptor-hsv-track" role="img" tabindex="0" aria-label="{{ interval }}, {{ percentage }}">
+            <span class="descriptor-hsv-point" style="--hsv-frequency: {{ frequency }}%" aria-hidden="true"></span>
+          </span>
+          <span class="descriptor-hsv-range" aria-hidden="true"><span>{{ start }}–</span><span>{{ end }}{{ unit }}</span></span>
+          <span class="descriptor-hsv-tooltip" aria-hidden="true">{{ interval }} <strong>{{ percentage }}</strong></span>
+        </li>
+        {% endfor %}
+      </ul>
+    </div>
   </div>
-  <ul class="descriptor-hsv-bins list-unstyled mb-0">
-    {% for frequency in frequencies %}
-    {% set start = loop.index0 * step %}
-    <li class="descriptor-hsv-row">
-      <span class="descriptor-hsv-range">{{ start }}–{{ start + step }}{{ unit }}</span>
-      <span class="descriptor-hsv-track" aria-hidden="true">
-        <span class="descriptor-hsv-bar" style="--hsv-frequency: {{ frequency }}%;{% if channel == 'h' %} --hsv-hue: {{ start + step / 2 }};{% endif %}"></span>
-      </span>
-      <span class="descriptor-hsv-frequency">{{ ('%.2f'|format(frequency))|replace('.', ',') }} %</span>
-    </li>
-    {% endfor %}
-  </ul>
 </figure>
 {% endmacro %}
 

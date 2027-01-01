@@ -6,8 +6,10 @@
 {% block heading %}Connexion{% endblock %}
 {% block intro %}<p class="login-intro">Retrouvez votre galerie et vos recherches.</p>{% endblock %}
 {% block fields %}
-  {{ field('login-username', 'username', 'Nom d’utilisateur', 'text', 'username') }}
-  {{ field('login-password', 'password', 'Mot de passe', 'password', 'current-password') }}
+  {{ field('login-username', 'username', 'Nom d’utilisateur', 'text', 'username',
+           placeholder='Votre nom d’utilisateur') }}
+  {{ field('login-password', 'password', 'Mot de passe', 'password', 'current-password',
+           placeholder='Votre mot de passe') }}
 {% endblock %}
 {% block submit %}Se connecter{% endblock %}
 {% block footer %}Pas de compte ? <a href="{{ url_for('auth.register') }}">Créer un compte</a>{% endblock %}

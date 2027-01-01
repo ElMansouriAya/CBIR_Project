@@ -102,7 +102,7 @@
       {% for img in images %}
       <article class="image-card">
         <div class="image-frame">
-          <a href="{{ url_for('gallery.serve', image_id=img.id) }}" class="tile">
+          <a href="{{ url_for('gallery.preview', image_id=img.id) }}" class="tile">
             <img src="{{ url_for('gallery.serve', image_id=img.id) }}" alt="{{ img.filename }}" loading="lazy">
           </a>
           <label class="image-picker">
@@ -121,7 +121,7 @@
               ('search', 'Images similaires', url_for('similarity.personal', image_id=img.id)),
               ('bar-chart', 'Voir les descripteurs', url_for('gallery.descriptors', image_id=img.id)),
               ('download', 'Télécharger', url_for('gallery.download', image_id=img.id)),
-              ('arrows-angle-expand', 'Ouvrir l’image', url_for('gallery.serve', image_id=img.id))
+              ('arrows-angle-expand', 'Ouvrir l’image', url_for('gallery.preview', image_id=img.id))
             ]) }}
           </div>
         </div>

@@ -1,0 +1,20 @@
+{% extends "base.html" %}
+{% from "site_icons.html" import icon %}
+{% block title %}{{ image.filename }} · VisualVault{% endblock %}
+
+{% block page_header %}
+<div class="page-header">
+  <a class="btn btn-outline-secondary" href="{{ url_for('gallery.index') }}">
+    {{ icon('arrow-left') }} Retour à ma galerie
+  </a>
+</div>
+{% endblock %}
+
+{% block content %}
+<figure class="card-soft gallery-preview">
+  <img src="{{ url_for('gallery.serve', image_id=image.id) }}" alt="{{ image.filename }}">
+  <figcaption class="text-break">
+    <h1 class="section-title">{{ image.filename }}</h1>
+  </figcaption>
+</figure>
+{% endblock %}

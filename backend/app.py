@@ -38,7 +38,7 @@ def create_app():
                 return 0
         return {"asset_v": asset_v}
 
-    # Blueprints de A (auth, pages, galerie, catégories, transformations)
+    # Blueprints de A
     from backend.routes.auth import auth_bp
     from backend.routes.main import main_bp
     from backend.routes.gallery import gallery_bp
