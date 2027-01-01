@@ -1,9 +1,11 @@
-# Contrat de données et API : recherche de modèles 3D (version 1)
+# Contrat de données et API : recherche de modèles 3D (version 2)
 
 **Projet** : VisualVault, mini-projet 2. Master IASD, groupe 4.
 **Rôle** : ce fichier fixe ce que chaque membre livre aux autres (fonctions, fichiers, route). Il complète `CONTRAT.md`, qui reste valable pour la partie images.
 
 **Règle principale** : chacun code librement à l'intérieur de ses fichiers, mais personne ne change un nom de fonction, un ordre de colonnes ou un format de ce contrat sans l'accord des deux autres.
+
+**Changements de la version 2** (à valider par les trois membres) : nouvelle règle de remplissage dans `voxelize` (section 4), contrôle d'invariance précisé (section 10). Aucun nom de fonction, aucune colonne et aucun format ne change.
 
 ---
 
@@ -25,7 +27,13 @@
 - L'énoncé demande entre 5 et 7 sous-dossiers de modèles 3D pour le test.
 - Ce sont les cinq classes que les auteurs de la base utilisent comme requêtes dans leur propre évaluation (<http://www.ipet.gr/~akoutsou/benchmark/>). Le choix est donc facile à justifier dans le rapport.
 
-**À vérifier après le téléchargement** : le nombre de modèles de chaque classe, que le site ne donne pas. Si une classe a moins de 10 modèles environ, la remplacer avec l'accord des trois membres et mettre à jour ce tableau.
+**Nombre de modèles par classe** (base téléchargée, 241 modèles au total)
+
+| Alabastron | Amphora | Hydria | Lekythos | Psykter |
+|---|---|---|---|---|
+| 55 | 96 | 26 | 16 | 48 |
+
+Toutes les classes ont plus de 10 modèles. Elles ne sont pas équilibrées : les résultats doivent toujours être donnés aussi **par classe**, sinon Amphora domine la moyenne générale.
 
 **Hors périmètre** : retour de pertinence en 3D, recherche multi-étapes, clustering, R-tree, envoi d'un modèle par l'utilisateur. L'énoncé ne les demande pas.
 
@@ -102,7 +110,11 @@ vector = np.concatenate([
 
 ### Voxelisation
 
-Un voxel vaut 1 si la surface du modèle le touche. Les cavités fermées sont ensuite remplies, pour que l'intérieur des parois soit plein.
+Un voxel vaut 1 si la surface du modèle le touche. L'intérieur du modèle est ensuite rempli, **même si le vase est ouvert**.
+
+**Règle** : un voxel vide est intérieur s'il rencontre un voxel plein dans au moins 5 des 6 directions (+x, −x, +y, −y, +z, −z).
+
+**Pourquoi** : sur 241 modèles, 13 seulement sont des maillages fermés. Avec l'ancien remplissage (`binary_fill_holes`), 40 modèles devenaient pleins et 201 restaient creux, parfois dans la même classe. Les descripteurs mesuraient alors la qualité du fichier, pas la forme. Avec cette règle, les 241 modèles sont pleins.
 
 `normalize` a besoin de `voxelize`. Pour que personne n'attende, cette **version de départ** est mise dans le dépôt dès le premier jour. Le membre 2 la reprend, la commente, la teste et l'améliore sans changer sa signature.
 
@@ -110,9 +122,16 @@ Un voxel vaut 1 si la surface du modèle le touche. Les cavités fermées sont e
 from collections import namedtuple
 import numpy as np
 import trimesh
-from scipy.ndimage import binary_fill_holes
 
 VoxelGrid = namedtuple("VoxelGrid", "matrix pitch origin")
+
+def _fill_interior(matrix):
+    blocked = np.zeros(matrix.shape, dtype=np.uint8)
+    for axis in range(3):
+        blocked += np.logical_or.accumulate(matrix, axis=axis)
+        reverse = np.flip(matrix, axis=axis)
+        blocked += np.flip(np.logical_or.accumulate(reverse, axis=axis), axis=axis)
+    return matrix | (blocked >= 5)
 
 def voxelize(mesh, n=64):
     low, high = mesh.bounds
@@ -125,8 +144,10 @@ def voxelize(mesh, n=64):
     index = np.floor((points - origin) / pitch).astype(int).clip(0, n - 1)
     matrix = np.zeros((n, n, n), dtype=bool)
     matrix[tuple(index.T)] = True
-    return VoxelGrid(binary_fill_holes(matrix), pitch, origin)
+    return VoxelGrid(_fill_interior(matrix), pitch, origin)
 ```
+
+**Limite connue** : la règle dépend un peu de l'orientation pour les formes creusées, comme un anneau. Elle remplit une partie du creux autour du trou, mais pas le trou lui-même.
 
 ### Moments
 
@@ -148,7 +169,7 @@ Tous les moments sont calculés **sur les voxels**, pas sur le maillage : un fic
 
 - Amincissement 3D avec `skimage.morphology.skeletonize` sur la grille normalisée.
 - Les branches mortes de moins de 5 voxels sont supprimées (bruit).
-- **Un squelette vide est un cas normal** : il arrive pour des formes simples et pleines, comme un cube ou une sphère. Il ne doit pas provoquer d'erreur.
+- **Un squelette vide est un cas normal** : il arrive pour des formes simples et pleines, comme un cube, une sphère ou un vase sans anse. Il ne doit pas provoquer d'erreur.
 
 ## 5. Le vecteur : 21 colonnes, ordre fixe
 
@@ -183,9 +204,9 @@ L'article dit que la valeur dépend du type de connexion, mais ne donne pas les 
 | **curve** | 1,5 | 2 | 3 |
 | **loop** | 2,5 | 3 | 4 |
 
-La diagonale et les paires non reliées valent 0. Un graphe vide ou à un seul nœud donne donc un vecteur de zéros, ce qui est accepté.
+La diagonale et les paires non reliées valent 0. Un graphe vide ou à un seul nœud donne donc un vecteur de zéros, ce qui est accepté. Ce cas peut être fréquent pour les classes sans anse : le compter et le dire dans le rapport.
 
-Ces choix (N = 64, deux passages, 5 voxels, seuil 0,9, valeurs du tableau, K = 10) sont **les nôtres** et doivent être signalés comme tels dans le rapport.
+Ces choix (N = 64, règle de remplissage, deux passages, 5 voxels, seuil 0,9, valeurs du tableau, K = 10) sont **les nôtres** et doivent être signalés comme tels dans le rapport.
 
 ## 6. Fichiers de données
 
@@ -311,11 +332,20 @@ Sorties dans `results_3d/` : `metrics.csv` et les courbes en `.png`.
 
 | Contrôle | Responsable |
 |---|---|
-| Un modèle tourné, déplacé ou agrandi garde ses moments principaux et ses invariants à moins de 10 % près | Membre 1 |
+| Un modèle tourné, déplacé ou agrandi garde ses moments principaux et ses invariants à moins de 10 % près. Exception connue : les invariants d'un anneau | Membre 1 |
 | Une boîte 3 × 2 × 1 donne les rapports d'aspect 1,5 et 2 | Membre 2 |
 | Un anneau donne une seule branche de type `loop` | Membre 3 |
 | La matrice a 21 colonnes, aucun NaN, et autant de lignes que le mapping | Membre 2 |
 | Les tests de la partie images passent toujours (`python -m pytest -q`) | Tous, avant chaque fusion |
+
+**Mesures sur la vraie base** (50 modèles transformés au hasard, écart en %)
+
+| | Médiane | 95e centile | Maximum | Modèles à plus de 10 % |
+|---|---|---|---|---|
+| Moments principaux | 0,26 | 1,24 | 6,9 | 0 |
+| F1 | 0,57 | 4,59 | 12,5 | 1 |
+| F2 | 0,70 | 3,95 | 23,9 | 2 |
+| F3 | 0,85 | 4,24 | 33,9 | 2 |
 
 ## 11. Travailler sans s'attendre
 
