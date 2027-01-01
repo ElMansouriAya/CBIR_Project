@@ -27,3 +27,5 @@ instance/
 
 # Configuration locale
 .env
+
+.venv-demo/
